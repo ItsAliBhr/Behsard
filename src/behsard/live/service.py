@@ -198,6 +198,7 @@ class LiveService:
             realtime=bool(cam.get("realtime", not replay)),
             speed=float(cam.get("speed", 1.0)),
             video_clock=replay,
+            hw_decode=self.cfg.live.hw_decode,
         )
         worker.source_done = lambda: reader.health.state == "finished"
         lc = LiveCamera(cam, reader, worker, replay=replay)
@@ -356,7 +357,9 @@ class LiveService:
     def _after_event(self, ev: CartonEvent, seen: list[CartonSighting]) -> None:
         assert ev.id is not None
         code = ev.meta.get("stamp_code")
-        label = str(code) if code else "؟"
+        guess = ev.meta.get("best_guess")
+        # unsure: show the guess with a question mark ("A24 ؟"), not just "؟"
+        label = str(code) if code else (f"{guess} ؟" if guess else "؟")
         # the carton has left the counting line when its trailing edge
         # crossed it (second boundary); latency = from then to stored event
         def left_at(s: CartonSighting) -> float:

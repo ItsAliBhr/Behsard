@@ -97,6 +97,7 @@ class CameraReader(threading.Thread):
         backoff_max: float = 3.0,
         speed: float = 1.0,
         video_clock: bool = False,
+        hw_decode: bool = True,
     ) -> None:
         super().__init__(name=f"reader-{camera_id}", daemon=True)
         self.camera_id = camera_id
@@ -110,6 +111,7 @@ class CameraReader(threading.Thread):
         # replay: timestamps follow the video (frame index / fps), not the
         # wall clock, so results do not depend on how fast this PC is
         self.video_clock = video_clock
+        self.hw_decode = hw_decode  # try the graphics chip for video decoding first
         self.health = CameraHealth()
         self.latest: np.ndarray | None = None  # last frame read (for snapshots)
         self._stop_event = threading.Event()
@@ -122,7 +124,21 @@ class CameraReader(threading.Thread):
         if is_file_source(self.url) and not Path(src).exists():
             self.health.last_error = "فایل ویدیو پیدا نشد"
             return None
-        cap = cv2.VideoCapture(src, cv2.CAP_FFMPEG)
+        cap = None
+        if self.hw_decode and hasattr(cv2, "VIDEO_ACCELERATION_ANY"):
+            # 3200x1800 H.264 costs a CPU core in software; the integrated
+            # graphics decodes it nearly for free where the driver allows
+            try:
+                cap = cv2.VideoCapture(
+                    src, cv2.CAP_FFMPEG, [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY]
+                )
+                if not cap.isOpened():
+                    cap.release()
+                    cap = None
+            except cv2.error:
+                cap = None
+        if cap is None:
+            cap = cv2.VideoCapture(src, cv2.CAP_FFMPEG)
         if not cap.isOpened():
             self.health.last_error = "اتصال به دوربین برقرار نشد"
             cap.release()

@@ -52,7 +52,12 @@ def shift_counts(request: Request) -> dict[str, Any]:
 
 def status_payload(request: Request) -> dict[str, Any]:
     live = request.app.state.live
+    now = datetime.now()
+    # cameras with nothing to compare stamps with (no shift, test mode off,
+    # no replay list): they cannot detect anything
+    idle = [cid for cid, lc in live.cameras.items() if not live.active_codes(lc.cfg, now)] if hasattr(live, "active_codes") else []
     return {
+        "idle_cameras": idle,
         "status": "ok",
         "time": datetime.now().isoformat(timespec="seconds"),
         "live_running": bool(getattr(live, "started", False)),
