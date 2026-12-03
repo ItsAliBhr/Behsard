@@ -571,6 +571,31 @@ Findings and changes:
 - Regression fixtures unchanged: frames 0.50 / top-1 0.82, images 4/4.
 - Open: UI confusion (waiting for the user's specifics), true counts.
 
+## Workshop export conveyor1 (v0.2.5, 2026-12-03)
+
+User feedback on v0.2.4: "not bad", needs faster recognition, better UI.
+Export `conveyor1.zip` (main branch): 15 saved cartons, active list
+A12 A24 B2, only A24 really used. 12 crops are A24; 3 (#10, #13, #14) are
+rollers / blue crate mesh. Single frames also showed the camera date
+overlay (top-left) reading weakly as B2 (a two-character code is an easy
+match for clutter).
+- `background_texture()`: median gradient of the surface around the ink at
+  a fixed character height: carton faces 4-10, rollers/mesh 30-100.
+  `texture_factor` scales scores (1.0 up to 16, 0.3 from 46).
+  Phone-frame regression set 0.50 -> 0.5357 accuracy (threshold now 0.51).
+- `tracking.osd_mask`: camera text zones (top-left date, bottom-right name)
+  painted over before reading in stamps mode.
+- `spot()`: glyph reading first; Tesseract only for regions with
+  confidence >= 0.2 (~1 call per frame): 0.46 -> 0.39 s per frame on the
+  export + field stills, and 19/22 vs 16/22 stills read, 0 wrong.
+- Reader tries hardware video decoding (`live.hw_decode`), falls back.
+- Dashboard: live view beside a panel (tiles, counts since start incl.
+  test/replay, shift table, recent cartons, camera status); the
+  "no stamp list" warning only for cameras that really have none; unsure
+  cartons show "A24 ؟".
+- Replay 172015 with A24 A12 B2: 8 cartons, 7 auto A24 + 1 review (A24),
+  0 wrong (v0.2.3 gave 5 with another list); true count still unknown.
+
 ## Decisions
 - **Blue-ink path is a fallback in `recognize()`** but always on in `spot()`:
   keeps the tuned kraft results while reading white cartons live.
