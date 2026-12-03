@@ -52,6 +52,9 @@ class SpotterParams:
     pending_share: float = 0.8  # ... and this share of the votes for one code (print flips between codes)
     static_diff: float = 1.5  # mean grey difference below which the view is "unchanged"
     jpeg_quality: int = 90
+    # camera text overlays (date/time top-left, name bottom-right on
+    # Hikvision): x, y, w, h as fractions of the full frame; never read
+    osd_mask: tuple[tuple[float, float, float, float], ...] = ((0.0, 0.0, 0.5, 0.07), (0.7, 0.93, 0.3, 0.07))
 
 
 class _SpotLike(Protocol):
@@ -114,6 +117,18 @@ class StampSpotter:
         self.stats = {"reads": 0, "reused": 0, "recognized": 0, "review": 0, "no_active": 0}
 
     # ---- helpers -------------------------------------------------------
+    def _masked(self, frame: np.ndarray) -> np.ndarray:
+        """Copy of ``frame`` with the camera text overlays painted over."""
+        if not self.p.osd_mask:
+            return frame
+        out = frame.copy()
+        H, W = frame.shape[:2]
+        for x, y, w, h in self.p.osd_mask:
+            x0, y0, x1, y1 = int(x * W), int(y * H), int((x + w) * W), int((y + h) * H)
+            if x1 > x0 and y1 > y0:
+                out[y0:y1, x0:x1] = np.median(frame[y1 : min(H, y1 + 8), x0:x1].reshape(-1, 3), axis=0) if y1 < H else 128
+        return out
+
     def _roi(self, frame: np.ndarray) -> np.ndarray:
         H, W = frame.shape[:2]
         x, y, w, h = self.p.roi
@@ -145,7 +160,7 @@ class StampSpotter:
             spots = self._last_spots  # conveyor stopped: nothing new to read
             self.stats["reused"] += 1
         else:
-            spots = list(self.spot(roi, active))
+            spots = list(self.spot(self._roi(self._masked(frame)), active))
             self._thumb = thumb
             self._last_spots = spots
             self.stats["reads"] += 1

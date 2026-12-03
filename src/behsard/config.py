@@ -49,6 +49,8 @@ class TrackingConfig:
     mode: str = "stamps"
     spot_interval_s: float = 0.25  # stamps mode: time between reads
     spot_gap_s: float = 2.0  # stamps mode: a stamp unseen this long has left
+    # stamps mode: camera text overlays never read (x, y, w, h fractions)
+    osd_mask: list[list[float]] = field(default_factory=lambda: [[0.0, 0.0, 0.5, 0.07], [0.7, 0.93, 0.3, 0.07]])
 
 
 @dataclass

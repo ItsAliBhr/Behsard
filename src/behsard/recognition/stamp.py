@@ -65,6 +65,7 @@ class Reading:
     pos: tuple[float, float] = (0.5, 0.5)  # region centre, fractions of the image
     size: float = 0.0  # character height, fraction of the image width
     box: tuple[int, int, int, int] = (0, 0, 0, 0)  # region box in the work image
+    texture: float = 0.0  # background_texture() around the region (busy = not a carton face)
 
 
 @dataclass
@@ -114,6 +115,37 @@ def binarise(strength: np.ndarray, char_h: float) -> np.ndarray:
     return cv2.copyMakeBorder(out, 12, 12, 16, 16, cv2.BORDER_CONSTANT, value=255)
 
 
+def background_texture(colour: np.ndarray, strength: np.ndarray, char_h: float) -> float:
+    """Median gradient of the surface around the ink (0 = smooth).
+
+    A stamp sits on a smooth carton face; rollers, crate mesh, clothing and
+    print give a busy background. Measured at a fixed character height so
+    near and far stamps compare.
+    """
+    if colour.size == 0 or strength.size == 0:
+        return 0.0
+    sc = 32.0 / max(char_h, 1.0)
+    g = cv2.cvtColor(colour, cv2.COLOR_BGR2GRAY)
+    g = cv2.resize(g, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA if sc < 1 else cv2.INTER_LINEAR)
+    st = cv2.resize(strength.astype(np.float32), (g.shape[1], g.shape[0]))
+    hi = float(np.percentile(st, 99)) or 1.0
+    u8 = np.clip(st / hi * 255, 0, 255).astype(np.uint8)
+    _, ink = cv2.threshold(u8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    ink = cv2.dilate(ink, np.ones((7, 7), np.uint8))
+    gf = g.astype(np.float32)
+    grad = np.abs(cv2.Sobel(gf, cv2.CV_32F, 1, 0, ksize=3)) + np.abs(cv2.Sobel(gf, cv2.CV_32F, 0, 1, ksize=3))
+    bg = grad[ink == 0]
+    return float(np.median(bg)) if bg.size > 20 else 0.0
+
+
+TEXTURE_OK = 16.0  # carton faces measured 4-10 (white and printed cartons)
+TEXTURE_BAD = 46.0  # rollers / crate mesh: 30-100
+
+
+def texture_factor(texture: float) -> float:
+    return float(np.clip(1.0 - 0.7 * (texture - TEXTURE_OK) / (TEXTURE_BAD - TEXTURE_OK), 0.3, 1.0))
+
+
 def base_angles(region: Region) -> list[float]:
     """Rotations that make the region's long axis horizontal (+ flips)."""
     _, (rw, rh), a = cv2.minAreaRect(region.points.astype(np.float32))
@@ -154,7 +186,8 @@ class StampRecognizer:
         self.tess_min_glyph = tess_min_glyph
         self.ink = ink or InkParams()
         self.tesseract_top_k = tesseract_top_k
-        self.spot_tess_k = 2
+        self.spot_tess_k = 1  # Tesseract lines per stamp-like region in spot()
+        self.spot_ocr_min = 0.2  # ... a region is stamp-like from this glyph-only confidence
         self._short_codes = False  # any single-digit code (A5) among the active ones
         self.use_tesseract = use_tesseract
         self.use_glyphs = use_glyphs
@@ -246,6 +279,7 @@ class StampRecognizer:
                     seen.append(r.box)
         readings: list[Reading] = []
         for ri, (region, smap) in enumerate(cands):
+            tex = -1.0
             for angle in base_angles(region):
                 colour, st = rotated_crop(img, smap, region, angle, margin=0.35)
                 if st.size == 0 or min(st.shape) < 4:
@@ -257,6 +291,9 @@ class StampRecognizer:
                 r.pos = ((bx + bw / 2) / img.shape[1], (by + bh / 2) / img.shape[0])
                 r.size = region.char_h / img.shape[1]
                 r.box = region.box
+                if tex < 0:
+                    tex = background_texture(colour, st, region.char_h)
+                r.texture = tex
                 r.glyph_text, r.glyph_pos = self.glyphs.read(r.line)
                 if r.glyph_pos:
                     r.glyph_best = float(np.mean([max(p.values()) for p in r.glyph_pos]))
@@ -290,15 +327,20 @@ class StampRecognizer:
             return []
         self._short_codes = any(len(c) == 2 for c in active)
         by_region: dict[int, list[Reading]] = {}
-        # live: fewer Tesseract runs (each is a process start, ~0.1-0.3 s);
-        # the spotter needs two agreeing reads anyway
-        for r in self.read_image(img, 0, tess_k=self.spot_tess_k):
+        # live: Tesseract (a process start, ~0.1-0.3 s each) only on regions
+        # the glyph reader already finds stamp-like, to confirm them
+        for r in self.read_image(img, 0, tess_k=0):
             by_region.setdefault(r.region_index, []).append(r)
         out = []
         for rs in by_region.values():
             res = self.decide(rs, active)
             if res.best_guess is None:
                 continue
+            if self.use_tesseract and res.confidence >= self.spot_ocr_min:
+                for r in sorted(rs, key=lambda r: r.glyph_best, reverse=True)[: self.spot_tess_k]:
+                    if not r.text:
+                        r.text, r.ocr_conf = self._ocr_line(r.line)
+                res = self.decide(rs, active)
             out.append(
                 Spot(res.best_guess, res.stamp is not None, res.confidence, rs[0].pos, rs[0].size, res)
             )
@@ -331,10 +373,14 @@ class StampRecognizer:
         wt, wg, ww = self.weights
         glyph = GlyphScorer.code_scores(r.glyph_pos, active, r.glyph_pos2) if wg else {}
         whole = GlyphScorer.whole_code_scores(r.line, active) if ww else {}
+        # busy background (rollers, crate mesh, clothing): not a carton face
+        f = texture_factor(r.texture)
         return {
-            c: wt * tess[c] * tw
-            + wg * glyph_norm(glyph.get(c, 0.0))
-            + ww * glyph_norm(whole.get(c, 0.0))
+            c: f * (
+                wt * tess[c] * tw
+                + wg * glyph_norm(glyph.get(c, 0.0))
+                + ww * glyph_norm(whole.get(c, 0.0))
+            )
             for c in active
         }
 

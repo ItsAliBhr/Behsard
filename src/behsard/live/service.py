@@ -177,7 +177,10 @@ class LiveService:
             roi = tuple(float(v) for v in (cam.get("roi") or t.roi))
             spotter = StampSpotter(
                 cid, self.pipeline.recognizer.spot, lambda ts, cam=cam: self.active_codes(cam, ts),
-                SpotterParams(roi=roi, interval_s=t.spot_interval_s, gap_s=t.spot_gap_s),  # type: ignore[arg-type]
+                SpotterParams(
+                    roi=roi, interval_s=t.spot_interval_s, gap_s=t.spot_gap_s,
+                    osd_mask=tuple(tuple(float(v) for v in m) for m in t.osd_mask),  # type: ignore[misc]
+                ),  # type: ignore[arg-type]
             )
         worker = CameraWorker(
             cid, str(cam.get("side", "L")).upper(), int(cam.get("conveyor_id", 1)),

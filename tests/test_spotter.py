@@ -45,7 +45,7 @@ def _run(script: dict[float, list[S]], seconds: float, **params) -> list:
     """script: time (s) -> spots seen at that time."""
     rng = np.random.default_rng(0)
     spotter = StampSpotter("c", lambda img, active: script.get(round(float(img[0, 0, 0]) / 4, 2), []),
-                           lambda ts: ["A12", "B07"], SpotterParams(interval_s=0.25, **params))
+                           lambda ts: ["A12", "B07"], SpotterParams(interval_s=0.25, osd_mask=(), **params))
     out = []
     for i in range(int(seconds * 4) + 1):
         frame = rng.integers(0, 255, (40, 60, 3), dtype=np.uint8)  # changing view
@@ -148,3 +148,17 @@ def test_real_phone_video_gives_stamp_events(tmp_path: Path) -> None:
     credited = [e.meta["stamp_code"] for e in evs if e.status == CartonStatus.RECOGNIZED]
     assert set(credited) == {"A12"}  # never a wrong worker, even with look-alike codes active
     assert 4 <= len(credited) <= 7, credited  # 6 stamped cartons; handheld camera -> +-1..2
+
+
+def test_camera_text_overlay_is_not_read() -> None:
+    seen: list[np.ndarray] = []
+
+    def spot(img, active):  # type: ignore[no-untyped-def]
+        seen.append(img.copy())
+        return []
+
+    sp = StampSpotter("c", spot, lambda ts: ["A12"])
+    frame = np.full((100, 200, 3), 200, np.uint8)
+    frame[0:5, 0:80] = 0  # date/time text
+    sp.update(frame, T0)
+    assert seen and int(seen[0][0:5, 0:80].min()) > 100
