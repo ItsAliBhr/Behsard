@@ -7,7 +7,7 @@
         style="display:flex; gap:10px; align-items:end; flex-wrap:wrap">
     <label>کارگر<br><input name="worker" id="worker-input" list="workers" required autocomplete="off" autofocus value="{{ form_worker or '' }}"></label>
     <datalist id="workers">{% for w in workers %}<option value="{{ w.name }}">{% endfor %}</datalist>
-    <label>مهر<br><input name="stamp" required size="5" maxlength="3" class="ltr" placeholder="A12" style="text-transform:uppercase" value="{{ form_stamp or '' }}"></label>
+    <label>مهر<br><input name="stamp" required size="5" maxlength="3" pattern="[A-Za-z][0-9]{1,2}" title="یک حرف و یک یا دو رقم، مثل A12 یا A5" class="ltr" placeholder="A12" style="text-transform:uppercase" value="{{ form_stamp or '' }}"></label>
     <label>نقاله<br>
       <select name="conveyor">
         {% for c in conveyors %}<option value="{{ c.id }}" {{ 'selected' if last_conveyor == c.id }}>{{ c.name }}</option>{% endfor %}
@@ -23,22 +23,23 @@
   {% endif %}
 </div>
 {% endif %}
+<div class="conv-grid">
 {% for c in conveyors %}
 {% set crow = rows|selectattr("conveyor_id", "equalto", c.id)|list %}
-<div class="card">
-  <h3 style="margin-top:0">{{ c.name }} <span class="muted" style="font-size:13px">({{ crow|length|fa }} کارگر · ضریب {{ c.coefficient|fa }})</span></h3>
+<div class="card conv">
+  <h3 style="margin-top:0">{{ c.name }} <span class="muted" style="font-size:13px">{{ crow|length|fa }} کارگر · ضریب {{ c.coefficient|fa }}</span></h3>
   {% if crow %}
-  <table>
-    <tr><th>مهر</th><th>کارگر</th><th></th></tr>
+  <div class="assign-list">
     {% for r in crow|sort(attribute="stamp") %}
-    <tr>
-      <td><b class="ltr">{{ r.stamp }}</b></td><td>{{ r.worker }}</td>
-      <td>{% if not shift.end_at %}<button hx-post="/shifts/{{ shift.id }}/unassign/{{ r.id }}" hx-target="#assignments" hx-swap="outerHTML" hx-confirm="حذف شود؟">حذف</button>{% endif %}</td>
-    </tr>
+    <div class="assign">
+      <span class="stamp-code ltr">{{ r.stamp }}</span><span class="who">{{ r.worker }}</span>
+      {% if not shift.end_at %}<button class="icon-btn" title="حذف" hx-post="/shifts/{{ shift.id }}/unassign/{{ r.id }}" hx-target="#assignments" hx-swap="outerHTML" hx-confirm="حذف شود؟">{{ icon('trash') }}</button>{% endif %}
+    </div>
     {% endfor %}
-  </table>
-  {% else %}<p class="muted">بدون تخصیص</p>{% endif %}
+  </div>
+  {% else %}<p class="muted" style="margin:0">بدون تخصیص</p>{% endif %}
 </div>
 {% endfor %}
+</div>
 <script>document.getElementById("worker-input") && document.getElementById("worker-input").focus();</script>
 </div>

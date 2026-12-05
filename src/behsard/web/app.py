@@ -27,6 +27,9 @@ def make_templates(repo: Repository | None = None) -> Jinja2Templates:
     t.env.filters["jdate"] = jalali_date
     t.env.filters["jdt"] = jalali_datetime
     t.env.filters["status_fa"] = lambda s: STATUS_FA.get(str(s), str(s))
+    from behsard.web.icons import icon
+
+    t.env.globals["icon"] = icon
     if repo is not None:
         t.env.globals["pending_badge"] = lambda: repo.count_by_status().get(
             str(CartonStatus.PENDING_REVIEW), 0

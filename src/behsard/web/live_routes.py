@@ -56,12 +56,24 @@ def status_payload(request: Request) -> dict[str, Any]:
     # cameras with nothing to compare stamps with (no shift, test mode off,
     # no replay list): they cannot detect anything
     idle = [cid for cid, lc in live.cameras.items() if not live.active_codes(lc.cfg, now)] if hasattr(live, "active_codes") else []
+    cfg = request.app.state.cfg
+    health = live.health()
+    real = [c for c in cfg.cameras if c.get("enabled", True)]
+    roi_ok = bool(real) and all(c.get("roi") and list(c.get("roi")) != [0.0, 0.0, 1.0, 1.0] for c in real)
+    setup = [
+        (bool(real), "دوربین تعریف شده", "/cameras/new", "افزودن دوربین"),
+        (any(h.get("state") == "connected" for h in health.values()), "تصویر دوربین می‌رسد", "/cameras", "بررسی دوربین‌ها"),
+        (roi_ok, "ناحیه دید (محل عبور کارتن) رسم شده", f"/cameras/{real[0]['id']}/setup" if real else "/cameras", "رسم ناحیه دید"),
+        (bool(live.cameras) and not idle, "فهرست مهرها فعال است (شیفت باز یا حالت آزمایش)", "/shifts", "شروع شیفت"),
+    ]
     return {
+        "setup": setup,
+        "setup_done": all(d for d, *_ in setup),
         "idle_cameras": idle,
         "status": "ok",
         "time": datetime.now().isoformat(timespec="seconds"),
         "live_running": bool(getattr(live, "started", False)),
-        "cameras": live.health(),
+        "cameras": health,
         "recognition_queue": live.pending_recognition(),
         "session": {
             "cartons": live.session.cartons,

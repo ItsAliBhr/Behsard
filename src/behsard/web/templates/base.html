@@ -14,12 +14,38 @@
   }
   * { box-sizing: border-box; }
   body { margin:0; font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--ink); font-size:15px; line-height:1.7; }
-  header { position:sticky; top:0; z-index:20; background:var(--nav); color:#fff; display:flex; flex-wrap:wrap; align-items:center; gap:6px 6px; padding:10px 22px; box-shadow:0 2px 10px rgba(0,0,0,.18); font-size:15px; }
-  header .brand { font-weight:bold; font-size:17px; margin-left:18px; display:flex; align-items:center; gap:8px; }
+  header { position:sticky; top:0; z-index:20; background:var(--nav); color:#fff; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:10px 22px; box-shadow:0 2px 10px rgba(0,0,0,.18); font-size:15px; }
+  header .brand { font-weight:bold; font-size:17px; margin-left:14px; display:flex; align-items:center; gap:8px; color:#fff; text-decoration:none; padding:0; }
   header .brand::before { content:""; width:12px; height:12px; border-radius:4px; background:linear-gradient(135deg,#60a5fa,#2563eb); display:inline-block; }
-  header a { color:#cbd5e1; text-decoration:none; padding:6px 12px; border-radius:999px; transition:background .15s, color .15s; }
-  header a:hover { background:rgba(255,255,255,.08); color:#fff; }
+  header nav.main { display:flex; flex-wrap:wrap; gap:4px; }
+  header a, header summary { color:#cbd5e1; text-decoration:none; padding:6px 12px; border-radius:999px; transition:background .15s, color .15s; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  header a:hover, header summary:hover { background:rgba(255,255,255,.08); color:#fff; }
   header a.active { background:var(--accent); color:#fff; }
+  header .ico { width:16px; height:16px; flex:none; }
+  .ico { width:18px; height:18px; vertical-align:-4px; }
+  .conv-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:18px; }
+  .conv-grid .card { margin-bottom:0; }
+  .assign-list { display:grid; gap:6px; }
+  .assign { display:flex; align-items:center; gap:12px; padding:6px 10px; border:1px solid var(--line); border-radius:10px; }
+  .assign .stamp-code { font-family:monospace; font-weight:bold; font-size:17px; background:var(--accent-soft); color:var(--accent-2); border-radius:8px; padding:2px 10px; min-width:58px; text-align:center; }
+  .assign .who { flex:1; }
+  .icon-btn { border:none; background:transparent; color:var(--muted); padding:4px 6px; }
+  .icon-btn:hover { color:var(--bad); background:var(--bad-soft); }
+  .steps { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  .steps li { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); }
+  .steps li.done { color:var(--muted); background:#fff; }
+  .steps li .ico { width:22px; height:22px; }
+  .steps li.done .ico { color:var(--ok); }
+  .steps li.todo .ico { color:var(--warn); }
+  .steps li .go { margin-right:auto; }
+  details.menu { position:relative; margin-right:auto; }
+  details.menu summary { list-style:none; }
+  details.menu summary::-webkit-details-marker { display:none; }
+  details.menu.active > summary { color:#fff; background:rgba(255,255,255,.12); }
+  details.menu .menu-items { position:absolute; left:0; top:calc(100% + 6px); background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(16,24,40,.18); padding:6px; min-width:200px; display:flex; flex-direction:column; }
+  details.menu .menu-items a { color:var(--ink); border-radius:8px; }
+  details.menu .menu-items a:hover { background:var(--soft); color:var(--ink); }
+  details.menu .menu-items a.active { background:var(--accent-soft); color:var(--accent-2); }
   .badge { background:#f97316; color:#fff; border-radius:999px; padding:0 8px; font-size:12px; margin-right:4px; }
   .ok-dot, .bad-dot, .warn-dot { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; }
   .ok-dot { background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); }
@@ -80,16 +106,23 @@
 </head>
 <body>
 <header>
-  <span class="brand">بهسرد · شمارش کارتن</span>
-  <a href="/" class="{{ 'active' if nav == 'dashboard' }}">داشبورد</a>
-  <a href="/cameras" class="{{ 'active' if nav == 'cameras' }}">دوربین‌ها</a>
-  <a href="/shifts" class="{{ 'active' if nav == 'shifts' }}">شیفت‌ها</a>
+  <a class="brand" href="/">بهسرد · شمارش کارتن</a>
   {% set pb = pending_badge() %}
-  <a href="/review" class="{{ 'active' if nav == 'review' }}">بررسی دستی{% if pb %} <span class="badge" id="pending-badge">{{ pb|fa }}</span>{% endif %}</a>
-  <a href="/reports" class="{{ 'active' if nav == 'reports' }}">گزارش‌ها</a>
-  <a href="/test" class="{{ 'active' if nav == 'test' }}">حالت آزمایش</a>
-  <a href="/replay" class="{{ 'active' if nav == 'replay' }}">بازپخش ویدیو</a>
-  <a href="/advanced" class="{{ 'active' if nav == 'advanced' }}">پیشرفته</a>
+  <nav class="main">
+    <a href="/" class="{{ 'active' if nav == 'dashboard' }}">{{ icon('home') }}داشبورد</a>
+    <a href="/shifts" class="{{ 'active' if nav == 'shifts' }}">{{ icon('users') }}شیفت</a>
+    <a href="/review" class="{{ 'active' if nav == 'review' }}">{{ icon('check') }}بررسی دستی{% if pb %} <span class="badge" id="pending-badge">{{ pb|fa }}</span>{% endif %}</a>
+    <a href="/reports" class="{{ 'active' if nav == 'reports' }}">{{ icon('chart') }}گزارش‌ها</a>
+  </nav>
+  <details class="menu{{ ' active' if nav in ('cameras', 'test', 'replay', 'advanced') }}">
+    <summary>{{ icon('gear') }}تنظیمات و آزمایش</summary>
+    <div class="menu-items">
+      <a href="/cameras" class="{{ 'active' if nav == 'cameras' }}">{{ icon('camera') }}دوربین‌ها</a>
+      <a href="/test" class="{{ 'active' if nav == 'test' }}">{{ icon('flask') }}حالت آزمایش</a>
+      <a href="/replay" class="{{ 'active' if nav == 'replay' }}">{{ icon('play') }}بازپخش ویدیو</a>
+      <a href="/advanced" class="{{ 'active' if nav == 'advanced' }}">{{ icon('sliders') }}پیشرفته</a>
+    </div>
+  </details>
 </header>
 <main>
 {% block content %}{% endblock %}

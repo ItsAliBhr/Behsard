@@ -5,6 +5,17 @@
   <div class="tile"><div class="lbl">دوربین وصل</div><div class="val">{{ live_n|fa }}<span class="muted" style="font-size:16px"> از {{ cameras|length|fa }}</span></div></div>
 </div>
 
+{% if not setup_done %}
+<div class="card" id="setup-steps">
+  <h3 style="margin-top:0">راه‌اندازی</h3>
+  <ol class="steps">
+    {% for done, title, link, btn in setup %}
+    <li class="{{ 'done' if done else 'todo' }}">{{ icon('ok' if done else 'x') }}<span>{{ title }}</span>
+      {% if not done %}<a class="go" href="{{ link }}"><button class="primary">{{ btn }}</button></a>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</div>
+{% endif %}
 {% if idle_cameras %}<div class="flash err">دوربین <span class="ltr">{{ idle_cameras|join(', ') }}</span> فهرست مهر ندارد و چیزی تشخیص نمی‌دهد: یک <a href="/shifts">شیفت</a> باز کنید و مهرها را تخصیص دهید، یا <a href="/test">حالت آزمایش</a> را روشن کنید.</div>{% endif %}
 {% if test_mode.enabled %}<div class="flash err">حالت آزمایش روشن است: کارتن‌ها در شمارش کارگران حساب نمی‌شوند. <a href="/test">حالت آزمایش</a></div>{% endif %}
 

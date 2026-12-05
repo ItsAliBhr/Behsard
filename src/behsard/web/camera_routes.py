@@ -138,6 +138,9 @@ async def camera_setup(request: Request, camera_id: str) -> HTMLResponse:
         "request": request, "nav": "cameras", "cam": _public(cam),
         "roi": cam.get("roi") or list(_cfg(request).tracking.roi),
         "has_snapshot": snap.exists(), "snap_v": int(snap.stat().st_mtime) if snap.exists() else 0,
+        # counting line, belt direction and motion blur matter only when
+        # counting by carton seams
+        "seams": str(cam.get("mode", _cfg(request).tracking.mode)) == "seams",
     }
     return request.app.state.templates.TemplateResponse(request, "camera_setup.html", ctx)
 

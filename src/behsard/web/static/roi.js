@@ -13,11 +13,13 @@
     c.clearRect(r[0] * cv.width, r[1] * cv.height, r[2] * cv.width, r[3] * cv.height);
     c.strokeStyle = '#00c8ff'; c.lineWidth = 3;
     c.strokeRect(r[0] * cv.width, r[1] * cv.height, r[2] * cv.width, r[3] * cv.height);
-    c.strokeStyle = '#ff3030'; c.beginPath(); const lx = (r[0] + r[2] / 2) * cv.width;
-    c.moveTo(lx, r[1] * cv.height); c.lineTo(lx, (r[1] + r[3]) * cv.height); c.stroke();
+    if (f.dataset.line !== '0') {  // counting line: seams mode only
+      c.strokeStyle = '#ff3030'; c.beginPath(); const lx = (r[0] + r[2] / 2) * cv.width;
+      c.moveTo(lx, r[1] * cv.height); c.lineTo(lx, (r[1] + r[3]) * cv.height); c.stroke();
+    }
     ['x', 'y', 'w', 'h'].forEach((k, i) => f.elements[k].value = r[i].toFixed(4));
     const t = document.getElementById('roi-text');
-    if (t) t.textContent = r.map(v => Math.round(v * 100) + '%').join(' , ');
+    if (t) t.textContent = 'اندازه کادر: ' + Math.round(r[2] * 100) + '٪ عرض × ' + Math.round(r[3] * 100) + '٪ ارتفاع تصویر';
   }
   function pos(e) {
     const b = cv.getBoundingClientRect();

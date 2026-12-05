@@ -19,25 +19,28 @@
       <canvas id="roi-canvas"></canvas>
     </div>
     {% if not has_snapshot %}<p class="muted" id="no-snap">ابتدا «آزمایش اتصال» را بزنید.</p>{% endif %}
-    <form method="post" action="/cameras/{{ cam.id }}/roi" id="roi-form" style="margin-top:10px">
+    <p class="muted" style="margin:6px 0 0">کادر را طوری بکشید که فقط صفحه کارتن‌ها (جای مهر) را بپوشاند؛ سقف، آدم‌ها و غلتک‌ها بیرون بمانند. هرچه کادر کوچک‌تر، خواندن سریع‌تر و دقیق‌تر.</p>
+    <form method="post" action="/cameras/{{ cam.id }}/roi" id="roi-form" style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap" data-line="{{ 1 if seams else 0 }}">
       <input type="hidden" name="x" value="{{ roi[0] }}"><input type="hidden" name="y" value="{{ roi[1] }}">
       <input type="hidden" name="w" value="{{ roi[2] }}"><input type="hidden" name="h" value="{{ roi[3] }}">
-      جهت حرکت نوار:
+      {% if seams %}جهت حرکت نوار:
       <select name="direction">
         <option value="auto">خودکار</option>
         <option value="ltr" {{ 'selected' if cam.direction == 'ltr' }}>چپ به راست ←</option>
         <option value="rtl" {{ 'selected' if cam.direction == 'rtl' }}>راست به چپ →</option>
-      </select>
+      </select>{% else %}<input type="hidden" name="direction" value="{{ cam.direction or 'auto' }}">{% endif %}
       <button class="primary" id="save-roi">ذخیره ناحیه دید</button>
       <span class="muted" id="roi-text"></span>
     </form>
   </div>
   <div class="card">
+    {% if seams %}
     <h3 style="margin-top:0">بررسی تاری در حرکت</h3>
     <p class="muted">یک کارتن را با سرعت عادی از جلوی دوربین عبور دهید و سپس دکمه را بزنید.</p>
     <button hx-get="/cameras/{{ cam.id }}/motion" hx-target="#motion">بررسی تاری حرکت</button>
     <div id="motion"></div>
-    <h3>تصویر زنده</h3>
+    {% endif %}
+    <h3{% if not seams %} style="margin-top:0"{% endif %}>تصویر زنده <span class="muted" style="font-size:13px">(دایره سبز = مهر خوانده‌شده)</span></h3>
     <img src="/live/{{ cam.id }}.mjpg" style="max-width:100%" alt="">
   </div>
 </div>
