@@ -103,20 +103,61 @@ class _Comp:
     area: int = 0
 
 
-def blue_ink_map(img: np.ndarray, min_s: int = 60, min_v: int = 40) -> tuple[np.ndarray, np.ndarray]:
-    """Strictly blue pixels (stamp ink on white or printed cartons).
+def blue_ink_map(
+    img: np.ndarray, min_s: int = 50, min_v: int = 35, pix_b: float = -12.0, blob_b: float = -18.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Blue stamp ink (white or printed cartons).
 
-    Returns (mask, strength) like :func:`ink_map`, but strength comes from
-    saturation only, so red/black print next to the stamp stays out of the
-    binarised letters.
+    Pixels: blue hue, saturated, and clearly blue in Lab (b* <= ``pix_b``).
+    Blobs: kept only if their *median* b* <= ``blob_b``. Grey metal, white
+    surfaces and dark clothing under a bluish camera white balance pass a
+    hue/saturation test but stay near b* -5..-12; stamp ink measured -27
+    (field video data.2).
+
+    Returns (mask, strength) like :func:`ink_map`; strength is the blueness
+    (-b*), so red/black print next to the stamp stays out of the letters.
     """
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    blue = (h >= 95) & (h <= 135) & (s >= min_s) & (v >= min_v)
+    bb = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[..., 2].astype(np.int16) - 128
+    blue = (h >= 90) & (h <= 140) & (s >= min_s) & (v >= min_v) & (bb <= pix_b)
     mask = cv2.morphologyEx(blue.astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        cv2.dilate(mask, np.ones((3, 3), np.uint8)), connectivity=8
+    )
+    if n > 1:
+        on = labels[mask > 0]
+        vals = bb[mask > 0].astype(np.float32)
+        # median b* per blob (sort by label, then by value)
+        order = np.lexsort((vals, on))
+        on, vals = on[order], vals[order]
+        starts = np.searchsorted(on, np.arange(n))
+        ends = np.searchsorted(on, np.arange(n), side="right")
+        keep = np.zeros(n, bool)
+        for i in range(1, n):
+            if ends[i] > starts[i]:
+                keep[i] = vals[(starts[i] + ends[i]) // 2] <= blob_b
+        mask = np.where(keep[labels] & (mask > 0), 255, 0).astype(np.uint8)
     mask = remove_long_lines(mask)
-    strength = np.where(mask > 0, s.astype(np.float32) * 0.6, 0.0).astype(np.float32)
+    # strength: continuous blueness everywhere (not only inside the mask), so
+    # each crop is binarised at its own level and thin, faint strokes of the
+    # stamp survive; the strict mask above only finds the candidates
+    strength = np.clip(-bb.astype(np.float32) - 4.0, 0, 60) * 2.0
+    strength[(s < 25) | (v < 25)] = 0.0
     return mask, strength
+
+
+def carton_map(img: np.ndarray) -> np.ndarray:
+    """Pixels that look like a carton face: light, unsaturated, smooth.
+
+    Rollers (stripes of highlights), the belt, clothing and machinery fail
+    at least one test; used to rank stamp candidates by their surroundings.
+    """
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    g = cv2.GaussianBlur(hsv[..., 2], (5, 5), 0).astype(np.float32)
+    grad = np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)) + np.abs(cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
+    grad = cv2.blur(grad, (7, 7))
+    return ((hsv[..., 2] >= 110) & (hsv[..., 1] <= 70) & (grad <= 40)).astype(np.uint8)
 
 
 def blue_hue_map(img: np.ndarray, min_s: int = 30, min_v: int = 25) -> np.ndarray:
@@ -183,6 +224,7 @@ def propose_regions(
     blue: np.ndarray | None = None,
     isolate: bool = False,
     strict: bool = False,
+    carton: np.ndarray | None = None,
 ) -> list[Region]:
     """Propose stamp candidates from character-sized ink components.
 
@@ -299,6 +341,27 @@ def propose_regions(
             own = float(sum(c.area for c in cs))
             iso = min(1.0, own / max(1.0, around))
             cands[key] *= 0.2 + 0.8 * iso ** 2
+    if carton is not None and cands:
+        # a stamp is printed on a carton face: most of its surroundings
+        # (outside the ink) must look like one
+        ic = cv2.integral(carton)
+        ii = cv2.integral((mask > 0).astype(np.uint8))
+
+        def box_sum(it: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> float:
+            return float(it[y1, x1] - it[y0, x1] - it[y1, x0] + it[y0, x0])
+
+        for key in list(cands):
+            cs = [comps[i] for i in key]
+            x0 = min(c.x for c in cs)
+            y0 = min(c.y for c in cs)
+            x1 = max(c.x + c.w for c in cs)
+            y1 = max(c.y + c.h for c in cs)
+            m = 0.6 * min(x1 - x0, y1 - y0) + 2
+            ax0, ay0 = max(0, int(x0 - m)), max(0, int(y0 - m))
+            ax1, ay1 = min(w, int(x1 + m)), min(h, int(y1 + m))
+            area = (ax1 - ax0) * (ay1 - ay0) - box_sum(ii, ax0, ay0, ax1, ay1)
+            frac = box_sum(ic, ax0, ay0, ax1, ay1) / max(1.0, area)
+            cands[key] *= 0.15 + 0.85 * min(1.0, frac / 0.6)
     ranked = sorted(cands.items(), key=lambda kv: kv[1], reverse=True)
     regions: list[Region] = []
     used_boxes: list[tuple[int, int, int, int]] = []

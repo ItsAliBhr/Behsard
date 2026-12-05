@@ -29,7 +29,9 @@ import pytesseract
 from behsard.config import RecognitionConfig
 from behsard.recognition.base import Result
 from behsard.recognition.glyphs import GlyphScorer
-from behsard.recognition.ink import InkParams, Region, _iou, blue_hue_map, blue_ink_map, ink_map, propose_regions
+from behsard.recognition.ink import (
+    InkParams, Region, _iou, blue_hue_map, blue_ink_map, carton_map, ink_map, propose_regions,
+)
 from behsard.recognition.match import clean, match_scores
 from behsard.recognition.registry import register
 
@@ -250,7 +252,8 @@ class StampRecognizer:
     ) -> list[Reading]:
         """Read every candidate region. ``source``: "all", "blue" (strict
         blue-ink candidates) or "ink" (general ink map); regions overlapping
-        a box in ``skip`` (already read) are left out."""
+        a box in ``skip`` (already read) are left out; "auto" = blue first,
+        general ink only when blue found nothing convincing."""
         img = self._resize(img)
         # 1) strictly blue ink: stamps on white/printed cartons, where the
         #    general ink map below also marks print, people and machinery
@@ -259,13 +262,20 @@ class StampRecognizer:
         bmask, bstrength = blue_ink_map(img) if source != "ink" else (None, None)
         #    ranked two ways (isolated ink first, then plain ink score) so
         #    belt mesh or blue clothing cannot take every slot
+        cmap = carton_map(img) if bmask is not None else None
         for iso in (True, False) if bmask is not None and self.cfg.blue_regions > 0 else ():
             for r in propose_regions(
-                bmask, bstrength, max_regions=self.cfg.blue_regions, isolate=iso, strict=True
+                bmask, bstrength, max_regions=self.cfg.blue_regions, isolate=iso, strict=True, carton=cmap
             ):
+                if r.score < self.cfg.blue_min_score:
+                    break  # ranked: the rest is clutter
                 if not any(_iou(r.box, b) > 0.5 for b in seen):
                     cands.append((r, bstrength))
                     seen.append(r.box)
+        # "auto" (live): the general ink map only when no convincing blue
+        # stamp candidate was found (white cartons: it adds only clutter)
+        if source == "auto" and any(r.score >= self.cfg.blue_confident for r, _ in cands):
+            source = "blue"
         # 2) general ink (darker + less yellow than the carton): navy/grey
         #    looking ink on kraft
         if source != "blue":
@@ -329,7 +339,7 @@ class StampRecognizer:
         by_region: dict[int, list[Reading]] = {}
         # live: Tesseract (a process start, ~0.1-0.3 s each) only on regions
         # the glyph reader already finds stamp-like, to confirm them
-        for r in self.read_image(img, 0, tess_k=0):
+        for r in self.read_image(img, 0, source="auto", tess_k=0):
             by_region.setdefault(r.region_index, []).append(r)
         out = []
         for rs in by_region.values():

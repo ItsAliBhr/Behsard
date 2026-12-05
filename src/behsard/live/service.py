@@ -130,6 +130,7 @@ class LiveService:
         self.on_event = on_event
         self.recent: deque[RecentEvent] = deque(maxlen=200)
         self.session = LiveStats()  # since start (all modes)
+        self._pool: Any = None  # parallel stamp readers (created on first stamps-mode camera)
         self._held: dict[int, list[_Held]] = {}
         self._held_lock = threading.Lock()
         self._rec_q: queue.Queue[tuple[int, CartonSighting | None, CartonSighting | None]] = queue.Queue()
@@ -163,6 +164,9 @@ class LiveService:
         self._stop.set()
         for t in self._threads:
             t.join(timeout=5)
+        if self._pool is not None:
+            self._pool.shutdown()
+            self._pool = None
         self._threads.clear()
         self.started = False
 
@@ -182,6 +186,11 @@ class LiveService:
                     osd_mask=tuple(tuple(float(v) for v in m) for m in t.osd_mask),  # type: ignore[misc]
                 ),  # type: ignore[arg-type]
             )
+        if spotter is not None:
+            pool = self._read_pool()
+            if pool is not None:
+                spotter.pool = pool
+                spotter.max_inflight = pool.workers
         worker = CameraWorker(
             cid, str(cam.get("side", "L")).upper(), int(cam.get("conveyor_id", 1)),
             tracker_params(self.cfg, cam), self._on_sighting, spotter=spotter,
@@ -213,6 +222,22 @@ class LiveService:
         self.cameras[cid] = lc
         log.info("camera %s started: %s", cid, redact(url))
         return lc
+
+    def _read_pool(self) -> Any:
+        """Shared process pool for stamp reading (None = read in the camera thread)."""
+        n = int(self.cfg.live.read_workers)
+        if n == 1:
+            return None
+        if self._pool is None:
+            from behsard.live.readpool import ReadPool
+
+            try:
+                self._pool = ReadPool(self.cfg.recognition, n)
+            except Exception:
+                log.exception("parallel readers unavailable; reading in the camera thread")
+                self.cfg.live.read_workers = 1
+                return None
+        return self._pool
 
     def stop_camera(self, camera_id: str) -> None:
         lc = self.cameras.pop(camera_id, None)

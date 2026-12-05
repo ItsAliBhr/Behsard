@@ -24,16 +24,20 @@ A track is
 
 from __future__ import annotations
 
+import logging
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 import cv2
 import numpy as np
 
 from behsard.recognition.base import Result
 from behsard.tracking.tracker import CartonSighting
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -47,8 +51,8 @@ class SpotterParams:
     dup: float = 0.25  # same code this close to a stamp already seen in this read = same stamp
     weak_conf: float = 0.2  # weaker candidates are ignored
     solid_conf: float = 0.6  # one confident read this strong is enough
-    pending_reads: int = 4  # weak reads needed to ask the supervisor
-    pending_conf: float = 0.3  # ... with at least this mean confidence
+    pending_reads: int = 3  # weak reads needed to ask the supervisor
+    pending_conf: float = 0.25  # ... with at least this mean confidence
     pending_share: float = 0.8  # ... and this share of the votes for one code (print flips between codes)
     static_diff: float = 1.5  # mean grey difference below which the view is "unchanged"
     jpeg_quality: int = 90
@@ -115,6 +119,10 @@ class StampSpotter:
         self._last_spots: list[_SpotLike] = []
         self.last_spots_view: list[tuple[float, float, str, float, bool]] = []
         self.stats = {"reads": 0, "reused": 0, "recognized": 0, "review": 0, "no_active": 0}
+        # optional parallel reader (live.readpool.ReadPool): submit(img, active) -> Future
+        self.pool: Any = None
+        self.max_inflight = 1
+        self._pending: deque[tuple[Any, np.ndarray, datetime, str]] = deque()
 
     # ---- helpers -------------------------------------------------------
     def _masked(self, frame: np.ndarray) -> np.ndarray:
@@ -141,27 +149,69 @@ class StampSpotter:
 
     # ---- main ----------------------------------------------------------
     def update(self, frame: np.ndarray, ts: datetime) -> list[CartonSighting]:
+        """Feed one frame; returns the cartons decided so far.
+
+        With a read pool (:attr:`pool`) reads run in parallel and are applied
+        in order as they finish, so results may come one call later.
+        """
+        out = self._drain(block=False)
         if self.last_read_ts is not None and (ts - self.last_read_ts).total_seconds() < self.p.interval_s - 1e-3:
-            return []
+            return out
         self.last_read_ts = ts
-        self.read_index += 1
         active = list(self.active_codes(ts))
         if not active:
-            self.stats["no_active"] += 1
-            self.last_spots_view = []
-            return self._close(ts)
+            self._pending.append((None, frame, ts, "none"))
+            return out + self._drain(block=False)
         roi = self._roi(frame)
         thumb = cv2.resize(cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
         unchanged = (
             self._thumb is not None
             and float(np.abs(thumb.astype(np.int16) - self._thumb.astype(np.int16)).mean()) < self.p.static_diff
         )
-        if unchanged:
-            spots = self._last_spots  # conveyor stopped: nothing new to read
+        if unchanged:  # conveyor stopped: nothing new to read
+            self._pending.append((None, frame, ts, "reuse"))
+        else:
+            self._thumb = thumb
+            img = self._roi(self._masked(frame))
+            if self.pool is not None:
+                self._pending.append((self.pool.submit(img, active), frame, ts, "read"))
+            else:
+                self._pending.append((list(self.spot(img, active)), frame, ts, "read"))
+        # bounded: wait for the oldest read when too many are in flight
+        while len(self._pending) > self.max_inflight:
+            out += self._drain(block=True, one=True)
+        return out + self._drain(block=False)
+
+    def _drain(self, block: bool, one: bool = False) -> list[CartonSighting]:
+        out: list[CartonSighting] = []
+        while self._pending:
+            item, frame, ts, kind = self._pending[0]
+            if kind == "read" and hasattr(item, "done"):
+                if not block and not item.done():  # type: ignore[union-attr]
+                    break
+                try:
+                    spots = list(item.result())  # type: ignore[union-attr]
+                except Exception:
+                    log.exception("camera %s: stamp read failed", self.camera_id)
+                    spots = []
+            else:
+                spots = item if kind == "read" else []  # type: ignore[assignment]
+            self._pending.popleft()
+            out += self._apply(frame, ts, kind, spots)
+            if one:
+                break
+        return out
+
+    def _apply(self, frame: np.ndarray, ts: datetime, kind: str, spots: list[_SpotLike]) -> list[CartonSighting]:
+        self.read_index += 1
+        if kind == "none":
+            self.stats["no_active"] += 1
+            self.last_spots_view = []
+            return self._close(ts)
+        if kind == "reuse":
+            spots = self._last_spots
             self.stats["reused"] += 1
         else:
-            spots = list(self.spot(self._roi(self._masked(frame)), active))
-            self._thumb = thumb
             self._last_spots = spots
             self.stats["reads"] += 1
         spots = [s for s in spots if s.accepted or s.confidence >= self.p.weak_conf]
@@ -245,8 +295,9 @@ class StampSpotter:
         return out
 
     def flush(self) -> list[CartonSighting]:
-        """End of stream: decide every open track."""
-        return self._close(None)
+        """End of stream: finish pending reads, decide every open track."""
+        out = self._drain(block=True)
+        return out + self._close(None)
 
     def _sighting(self, tr: _Track, recognized: bool) -> CartonSighting:
         tr.emitted = True

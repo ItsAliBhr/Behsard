@@ -28,6 +28,8 @@ class RecognitionConfig:
     # watch region, hurts when a blue belt is in view -> off by default
     blue_boost: bool = False
     blue_regions: int = 6  # candidates from the strict blue-ink mask (tried first)
+    blue_min_score: float = 0.12  # weaker blue candidates are not read
+    blue_confident: float = 0.25  # live: a blue candidate this good skips the general ink map
     work_max_side: int = 1600
     templates_path: str = "data/templates/learned.npz"  # learned from real crops
 
@@ -61,6 +63,7 @@ class LiveConfig:
     segment_minutes: int = 5
     min_free_gb: float = 5.0  # stop recording below this free disk space
     hw_decode: bool = True  # decode camera video on the graphics chip when possible
+    read_workers: int = 0  # stamp-reading processes: 0 = CPU cores - 1, 1 = no extra processes
 
 
 @dataclass
