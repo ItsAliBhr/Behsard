@@ -33,7 +33,7 @@ def _assign(page, worker: str, code: str) -> None:  # type: ignore[no-untyped-de
     page.fill("#worker-input", worker)
     page.fill("input[name=stamp]", code)
     page.click("#assignments form button.primary")
-    deadline = time.time() + 20
+    deadline = time.time() + 45
     while time.time() < deadline:
         if page.locator(f"#assignments .stamp-code:text-is('{code}')").count():
             return

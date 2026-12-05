@@ -62,7 +62,9 @@ class LiveConfig:
     record_dir: str = "data/recordings"
     segment_minutes: int = 5
     min_free_gb: float = 5.0  # stop recording below this free disk space
-    hw_decode: bool = True  # decode camera video on the graphics chip when possible
+    # decode camera video on the graphics chip: off by default, some drivers
+    # accept the stream and then fail every picture (field report v0.3.0)
+    hw_decode: bool = False
     read_workers: int = 0  # stamp-reading processes: 0 = CPU cores - 1, 1 = no extra processes
 
 

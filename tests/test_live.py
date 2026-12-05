@@ -170,3 +170,43 @@ def test_replay_setup_flow_with_roi(video: Path, tmp_path: Path) -> None:
     read = [e.meta["stamp_code"] for e in evs if e.meta["stamp_code"]]
     assert all(e.mode == "test" for e in evs)
     assert read and all(code in left for code in read) and len(read) <= len(left)
+
+
+def test_failing_hardware_decoder_falls_back_to_software(monkeypatch, tmp_path) -> None:
+    """Some drivers open the stream with hardware decoding and then fail every
+    picture (field report on v0.3.0): the reader must use software decoding."""
+    import cv2 as _cv2
+    import numpy as np
+
+    from behsard.live import reader as rd
+
+    video = tmp_path / "v.mp4"
+    w = _cv2.VideoWriter(str(video), _cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+    for i in range(10):
+        w.write(np.full((48, 64, 3), i * 20, np.uint8))
+    w.release()
+    real = _cv2.VideoCapture
+
+    class BrokenHW:
+        def __init__(self, *a):  # type: ignore[no-untyped-def]
+            pass
+
+        def isOpened(self) -> bool:
+            return True
+
+        def read(self):  # type: ignore[no-untyped-def]
+            return False, None
+
+        def release(self) -> None:
+            pass
+
+    def fake(src, api=None, params=None):  # type: ignore[no-untyped-def]
+        return BrokenHW() if params else real(src, api)
+
+    monkeypatch.setattr(rd.cv2, "VideoCapture", fake)
+    frames: list = []
+    r = rd.CameraReader("c", str(video), lambda f, ts: frames.append(f), process_fps=0,
+                        loop=False, realtime=False, hw_decode=True)
+    r.start()
+    r.join(timeout=20)
+    assert not r.hw_decode and len(frames) >= 5

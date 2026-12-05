@@ -97,7 +97,7 @@ class CameraReader(threading.Thread):
         backoff_max: float = 3.0,
         speed: float = 1.0,
         video_clock: bool = False,
-        hw_decode: bool = True,
+        hw_decode: bool = False,
     ) -> None:
         super().__init__(name=f"reader-{camera_id}", daemon=True)
         self.camera_id = camera_id
@@ -135,8 +135,21 @@ class CameraReader(threading.Thread):
                 if not cap.isOpened():
                     cap.release()
                     cap = None
+                else:
+                    # some drivers open fine but then fail every picture
+                    # ("hardware accelerator failed to decode picture"):
+                    # the first frame must decode, else use software
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
+                        log.warning("camera %s: hardware decoding failed, using software", self.camera_id)
+                        cap.release()
+                        cap = None
+                        self.hw_decode = False
+                    elif is_file_source(self.url):
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
             except cv2.error:
                 cap = None
+                self.hw_decode = False
         if cap is None:
             cap = cv2.VideoCapture(src, cv2.CAP_FFMPEG)
         if not cap.isOpened():
@@ -184,6 +197,7 @@ class CameraReader(threading.Thread):
         t_start = time.monotonic()
         t_wall = datetime.now()
         n = 0
+        bad = 0  # consecutive frames that failed to decode
         while not self._stop_event.is_set():
             if file_src and self.realtime:  # pace a file like a live camera
                 wait = t_start + n / (src_fps * self.speed) - time.monotonic()
@@ -208,7 +222,13 @@ class CameraReader(threading.Thread):
             next_due = max(next_due + period, mono) if period else mono
             ok, frame = cap.retrieve()
             if not ok or frame is None:
+                bad += 1
+                if bad >= 20 and self.hw_decode:  # decoder broke mid-stream
+                    log.warning("camera %s: hardware decoding failing, switching to software", self.camera_id)
+                    self.hw_decode = False
+                    return False
                 continue
+            bad = 0
             self.latest = frame
             self.health.resolution = (frame.shape[1], frame.shape[0])
             self.health.last_frame_at = now
