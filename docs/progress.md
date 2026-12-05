@@ -596,7 +596,36 @@ match for clutter).
 - Replay 172015 with A24 A12 B2: 8 cartons, 7 auto A24 + 1 review (A24),
   0 wrong (v0.2.3 gave 5 with another list); true count still unknown.
 
+## Phase 3 — real line video data.2 (v0.3.0, 2026-12-05)
+
+Plan: `docs/tasks-phase3.md`. Footage `field-data-2/data.2.mp4` (no labels
+from the user; analysed by eye): 3200x1800, 166 s, curve of the line;
+stamps A24, blue, thin font, written **vertically**, often under the red
+"Red Apple" print. Truth used: every stamped carton is A24; list given to
+the app A24 A12 B2.
+- Detection (task 13): Lab-based blue ink (pixel b* <= -12, blob median
+  b* <= -18), crops binarised from continuous blueness, `carton_map`
+  ranking (light/unsaturated/smooth surroundings), weak blue candidates
+  not read, live reads skip the general ink map when blue is convincing.
+- Eval (task 14): `scripts/video_eval.py` (offline stamps-mode run).
+  data.2: 5 events, all distinct A24 cartons, 0 wrong (before: same 5 but
+  the second-half ones weaker); misses = stamps under the red "e" or cut
+  by the carton edge (est. 12-15 stamped cartons in view). Video 172015:
+  8 events, 0 wrong (unchanged).
+- Speed (task 15): `live/readpool.py` process pool (cores - 1), spotter
+  applies results in order (`_pending`), `live.read_workers`. data.2 at 4
+  reads/s: 275 s -> 70 s on 4 cores; single frame 0.37 -> 0.22 s.
+  Hardware video decoding tried first (`live.hw_decode`).
+- UI (task 17): grouped navigation with icons, setup checklist on the
+  dashboard, shift page grid, camera setup without seams-only controls.
+- Tried and dropped: learning glyph templates from data.2 crops via
+  `tuning.learn` (only 2 usable samples: whole-code match picks too few).
+- Next: stamps under red print need masked glyph matching or a small
+  learned classifier trained on review-confirmed crops.
+
 ## Decisions
+- **Parallel reads in processes, not threads**: the read is Python-heavy
+  (GIL); one pool shared by all cameras, results applied in order.
 - **Blue-ink path is a fallback in `recognize()`** but always on in `spot()`:
   keeps the tuned kraft results while reading white cartons live.
 - **Replay defaults to live pacing**: what the user sees matches a real camera.

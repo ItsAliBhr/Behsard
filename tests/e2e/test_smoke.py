@@ -35,7 +35,7 @@ def _assign(page, worker: str, code: str) -> None:  # type: ignore[no-untyped-de
     page.click("#assignments form button.primary")
     deadline = time.time() + 20
     while time.time() < deadline:
-        if page.locator(f"#assignments td b:text-is('{code}')").count():
+        if page.locator(f"#assignments .stamp-code:text-is('{code}')").count():
             return
         err = page.locator("#assignments .flash.err")
         if err.count():
