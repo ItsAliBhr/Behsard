@@ -68,7 +68,8 @@ def status_payload(request: Request) -> dict[str, Any]:
     ]
     return {
         "setup": setup,
-        "setup_done": all(d for d, *_ in setup),
+        # a running replay is a test, not a setup in progress
+        "setup_done": all(d for d, *_ in setup) or any(h.get("replay") for h in health.values()),
         "idle_cameras": idle,
         "status": "ok",
         "time": datetime.now().isoformat(timespec="seconds"),

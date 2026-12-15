@@ -623,7 +623,27 @@ the app A24 A12 B2.
 - Next: stamps under red print need masked glyph matching or a small
   learned classifier trained on review-confirmed crops.
 
+## Stamp reading v4 (v0.4.0, 2026-12-15)
+
+New line videos at the final camera position (`feild-data2`) + app export
+`conveyor1.rar`. Full analysis, design and results: `docs/redesign-v4.md`.
+- `recognition/neural/`: fast pre-scan (blueness at 1/4 size, word blobs,
+  deskewed full-resolution crops), StampNet (small CTC network, ONNX, run
+  with OpenCV DNN: no new dependency), exact CTC likelihood per active code.
+- Training: `tools/train_stampnet.py` (PyTorch on the dev machine only) on
+  synthetic crops (`eval/synth_crops.py`); model `recognition/models/stampnet.onnx`.
+- Benchmark: `scripts/bench_line.py` + `docs/fielddata/line_truth.json`:
+  v0.3 18/26 counted, 8 missed, 230 ms/read -> v4 26/26 (all auto), 0 missed,
+  ~25 ms/read. Kraft cartons (navy ink) handled by relative blueness.
+- Config: `recognition.engine` (stampnet | stamp), `net_accept` 0.85,
+  `net_background` off, `tracking.spot_interval_s` 0.1, burst 0.05,
+  `spot_solid_conf` 0.97. Classic engine kept as fallback.
+
 ## Decisions
+- **Neural reader runs in OpenCV DNN, trained elsewhere**: the PC needs no
+  PyTorch; the 1.4 MB ONNX model ships with the app.
+- **No temporal background model by default**: it erased stamps over roller
+  highlights; the network rejects static blue clutter itself.
 - **Parallel reads in processes, not threads**: the read is Python-heavy
   (GIL); one pool shared by all cameras, results applied in order.
 - **Blue-ink path is a fallback in `recognize()`** but always on in `spot()`:

@@ -89,3 +89,36 @@ line videos and compares carton events with the passage truth:
 * stamped cartons counted / missed, events with a wrong code, false
   events (no stamped carton), time per frame and per video.
 Old phone/table data stays as a secondary regression check.
+
+## 6. Results (2026-12-15)
+
+Line videos (final camera position), `scripts/bench_line.py`, truth = 26
+stamped objects (24 cartons + 2 crates whose liner is stamped):
+
+| | v0.3 (classic) | v4 (StampNet) |
+|---|---|---|
+| stamped objects counted | 18 (15 auto, 3 review) | **26 (26 auto)** |
+| missed | 8 | **0** |
+| wrong code | 0 | 0 auto, 1 review guess |
+| extra events | 6 | 3 (crate liner stamped twice, one carton seen side then front, camera being handled) |
+| time per read | 230-243 ms | **22-35 ms** |
+| 546 s of video | 644 s (slower than real time) | ~300 s, reading every frame while a stamp is in view |
+
+Through the web app (replay at live pace, 302 s video): 21 events, 19 auto,
+2 review, 49 of 6052 frames dropped (<1 %), kept real time.
+
+Older footage (not the final position, codes all A24): 172015 6 events,
+161004 4, data2 4; all correct codes (v0.3: 8 / 5 / 5).
+
+Lessons from tuning on the real videos:
+* the static-blue background model **hurt**: roller highlights became
+  "static" and stamps passing over them were erased; the network rejects
+  the belt by itself, so it is off by default (`recognition.net_background`);
+* near stamps have wide letter gaps in pixels: letters are joined by the gap
+  between their boxes relative to their size;
+* one sharp frame may be all there is: the spotter reads every frame for
+  1.5 s after a stamp is seen (`tracking.spot_burst_interval_s`);
+* a confident read of another code at the same spot is the next carton.
+
+Next: fine-tune StampNet with real crops (harvest tool), mostly for partly
+hidden and blurred stamps; merge two stamps on one crate liner.
