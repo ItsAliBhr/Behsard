@@ -102,14 +102,50 @@ class Detector:
         if not mask.any():
             return []
         ink = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-        words = cv2.dilate(ink, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(words, connectivity=8)
+        # characters: small closing keeps strokes of one character together
+        chars = cv2.dilate(ink, np.ones((3, 3), np.uint8))
+        n, labels, stats, cents = cv2.connectedComponentsWithStats(chars, connectivity=8)
+        parts = [i for i in range(1, n) if stats[i][4] >= 6 and max(stats[i][2], stats[i][3]) <= self.p.max_long]
+        # words: join characters of similar height whose gap is small relative
+        # to their height (near stamps have wide gaps in pixels, far ones small)
+        parent = {i: i for i in parts}
+
+        def root(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def charlike(i: int) -> bool:  # long thin pieces (rails, edges) are never joined
+            w, h = stats[i][2], stats[i][3]
+            return max(w, h) <= 3.0 * max(1, min(w, h))
+
+        for ai, i in enumerate(parts):
+            if not charlike(i):
+                continue
+            hi = max(stats[i][2], stats[i][3])
+            for j in parts[ai + 1 :]:
+                if not charlike(j):
+                    continue
+                hj = max(stats[j][2], stats[j][3])
+                if max(hi, hj) > 2.2 * min(hi, hj):
+                    continue
+                d = float(np.hypot(*(cents[i] - cents[j])))
+                if d <= 1.35 * max(hi, hj):
+                    parent[root(i)] = root(j)
+        groups: dict[int, list[int]] = {}
+        for i in parts:
+            groups.setdefault(root(i), []).append(i)
         out: list[Candidate] = []
-        for i in range(1, n):
-            x, y, w, h, _ = stats[i]
+        for members in groups.values():
+            xs0 = min(stats[i][0] for i in members)
+            ys0 = min(stats[i][1] for i in members)
+            xs1 = max(stats[i][0] + stats[i][2] for i in members)
+            ys1 = max(stats[i][1] + stats[i][3] for i in members)
+            x, y, w, h = xs0, ys0, xs1 - xs0, ys1 - ys0
             if max(w, h) > self.p.max_long * 1.3 or max(w, h) < 6:
                 continue
-            sub = (labels[y : y + h, x : x + w] == i) & (ink[y : y + h, x : x + w] > 0)
+            sub = np.isin(labels[y : y + h, x : x + w], members) & (ink[y : y + h, x : x + w] > 0)
             cnt = int(sub.sum())
             if cnt < self.p.min_ink:
                 continue

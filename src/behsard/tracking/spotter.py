@@ -47,6 +47,8 @@ class SpotterParams:
     gap_s: float = 2.0  # a moving stamp not seen for this long has left
     still_gap_s: float = 8.0  # ... but one that reappears in the same place (hidden by a hand) is the same
     max_jump: float = 0.4  # max movement between reads (fraction of ROI) for the same code
+    rejoin_s: float = 0.0  # the same code seen again within this time (0 = off) ...
+    rejoin_dist: float = 0.6  # ... and this distance continues the same carton
     near: float = 0.12  # within this distance a candidate joins a track whatever its code
     dup: float = 0.25  # same code this close to a stamp already seen in this read = same stamp
     weak_conf: float = 0.2  # weaker candidates are ignored
@@ -259,8 +261,14 @@ class StampSpotter:
             same = s.code in tr.votes
             if age <= self.p.gap_s:
                 ok = d <= self.p.near or (same and d <= self.p.max_jump)
-            else:  # reappeared where it was (stopped carton, hand in front)
-                ok = same and d <= self.p.near and age <= self.p.still_gap_s
+            else:
+                # reappeared where it was (stopped carton, hand in front), or
+                # the same code again soon after, further along the line (the
+                # carton passed behind something)
+                ok = same and (
+                    (d <= self.p.near and age <= self.p.still_gap_s)
+                    or (d <= self.p.rejoin_dist and age <= self.p.rejoin_s)
+                )
             if ok and d < bd:
                 best, bd = tr, d
         return best

@@ -29,9 +29,15 @@ from behsard.tracking.spotter import SpotterParams, StampSpotter
 TRUTH = Path(__file__).resolve().parent.parent / "docs" / "fielddata" / "line_truth.json"
 
 
-def run_video(path: Path, engine: str, active: list[str], interval: float, out: Path | None) -> tuple[list, dict]:
+def run_video(path: Path, engine: str, active: list[str], interval: float, out: Path | None,
+              model: str = "") -> tuple[list, dict]:
     cfg = load_config()
-    rec = get_recognizer(engine, cfg.recognition)
+    if model:
+        from behsard.recognition.neural.reader import StampReader
+
+        rec = StampReader(cfg.recognition, model=model)
+    else:
+        rec = get_recognizer(engine, cfg.recognition)
     spot = rec.for_camera("bench").spot if hasattr(rec, "for_camera") else rec.spot
     times: list[float] = []
 
@@ -76,7 +82,9 @@ def score(rows: list, truth: list) -> dict:
     lines = []
     for p in truth:
         a, b = p["t"]
-        evs = [i for i, r in enumerate(rows) if a - 1.5 <= r["t"] <= b + 1.0]
+        # passage times come from the red print trace; the stamp can be seen
+        # a little before/after it
+        evs = [i for i, r in enumerate(rows) if a - 2.5 <= r["t"] <= b + 3.0 and not used[i]]
         for i in evs:
             used[i] = True
         got = [rows[i]["code"] + ("" if rows[i]["auto"] else "?") for i in evs]
@@ -113,6 +121,7 @@ def main() -> None:
     ap.add_argument("--interval", type=float, default=0.1)
     ap.add_argument("--out", default="")
     ap.add_argument("--only", default="")
+    ap.add_argument("--model", default="", help="StampNet ONNX file to use instead of the bundled one")
     a = ap.parse_args()
     truth = json.loads(TRUTH.read_text())
     tot = {"hit": 0, "miss": 0, "wrong": 0, "extra": 0, "review": 0, "auto": 0}
@@ -120,7 +129,7 @@ def main() -> None:
         if a.only and a.only not in name:
             continue
         rows, st = run_video(Path(a.video_dir) / name, a.engine, truth["active"], a.interval,
-                             Path(a.out) if a.out else None)
+                             Path(a.out) if a.out else None, a.model)
         r = score(rows, passages)
         print(f"{name}: {st['video_s']:.0f}s video in {st['wall_s']:.0f}s, {st['reads']} reads, "
               f"{st['read_ms']:.1f} ms/read (max {st['read_ms_max']:.0f})")
