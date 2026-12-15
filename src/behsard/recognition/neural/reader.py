@@ -29,10 +29,7 @@ _LOCK = threading.Lock()
 
 @lru_cache(maxsize=2)
 def _net(path: str) -> cv2.dnn.Net:
-    net = cv2.dnn.readNetFromONNX(path)
-    net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-    net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
-    return net
+    return cv2.dnn.readNetFromONNX(path)  # CPU, OpenCV's own backend
 
 
 def log_softmax(z: np.ndarray, axis: int) -> np.ndarray:
