@@ -23,6 +23,7 @@ class RecognitionConfig:
     # "stampnet" (v4: fast pre-scan + neural reader) or "stamp" (v3 classic)
     engine: str = "stampnet"
     net_accept: float = 0.85  # stampnet: posterior of a code to accept one read
+    net_background: bool = False  # stampnet: learn and ignore static blue per camera (off: the network rejects the belt, and the model erased stamps passing over rollers)
     accept_threshold: float = 0.45
     min_margin: float = 0.05
     tesseract_cmd: str = "tesseract"
@@ -54,6 +55,7 @@ class TrackingConfig:
     mode: str = "stamps"
     spot_interval_s: float = 0.1  # stamps mode: time between reads (classic engine: >= 0.25)
     spot_gap_s: float = 2.0  # stamps mode: a stamp unseen this long has left
+    spot_burst_interval_s: float = 0.05  # stampnet: read every frame while a stamp is in view
     spot_solid_conf: float = 0.97  # stampnet: one read this sure is enough (else 2 accepted reads)
     # stamps mode: camera text overlays never read (x, y, w, h fractions)
     osd_mask: list[list[float]] = field(default_factory=lambda: [[0.0, 0.0, 0.5, 0.07], [0.7, 0.93, 0.3, 0.07]])

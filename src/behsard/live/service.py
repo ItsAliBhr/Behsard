@@ -187,6 +187,7 @@ class LiveService:
                 SpotterParams(
                     roi=roi, interval_s=t.spot_interval_s if fast else max(0.25, t.spot_interval_s),
                     gap_s=t.spot_gap_s, solid_conf=t.spot_solid_conf if fast else 0.6,
+                    burst_interval_s=t.spot_burst_interval_s if fast else 0.0,
                     osd_mask=tuple(tuple(float(v) for v in m) for m in t.osd_mask),  # type: ignore[misc]
                 ),  # type: ignore[arg-type]
             )
@@ -204,7 +205,8 @@ class LiveService:
         url = camera_url(cam)
         reader = CameraReader(
             cid, url, worker.submit,
-            process_fps=float(cam.get("process_fps", self.cfg.tracking.process_fps)),
+            # stampnet bursts to every frame while a stamp is in view
+            process_fps=float(cam.get("process_fps", max(20.0, self.cfg.tracking.process_fps) if fast else self.cfg.tracking.process_fps)),
             loop=bool(cam.get("loop", not replay)),
             # replay: like a live camera ("realtime") or every frame, on the
             # video's clock either way

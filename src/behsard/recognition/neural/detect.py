@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 NET_H, NET_W = 32, 96  # network input size
+KRAFT_B = 12.0  # Lab b* above which a surface counts as yellowish (kraft carton)
 
 
 @dataclass
@@ -26,9 +27,10 @@ class DetectParams:
     min_sat: int = 45
     bg_rate: float = 0.01  # background learning rate per scan
     bg_static: float = 0.35  # background value above which a pixel is static blue
+    bg_min: int = 9  # static blue must be at least this wide (scan pixels) to be removed
     min_h: int = 4  # text height bounds at scan resolution (px)
-    max_h: int = 50
-    max_long: int = 150
+    max_h: int = 80
+    max_long: int = 200
     min_ink: int = 12  # blue pixels in a blob (scan resolution)
     max_candidates: int = 6
     min_blue: float = 0.45  # mean blueness of a blob (stamps 0.6-0.8, denim/rails 0.4)
@@ -51,14 +53,41 @@ class Candidate:
     colour: np.ndarray | None = None  # upright BGR crop for the review UI
 
 
-def blue_red(img: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Blueness and redness in 0..1 (float32) from Lab a*/b*."""
+def blue_red(img: np.ndarray, local: bool = True, ref_out: list | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Blueness and redness in 0..1 (float32) from Lab a*/b*.
+
+    ``local``: blueness relative to the surrounding surface (how much bluer
+    than the carton around it), so navy ink on yellowish kraft counts like
+    blue ink on white, and large blue areas (the belt) cancel out.
+    """
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     a = lab[..., 1].astype(np.float32) - 128.0
-    b = lab[..., 2].astype(np.float32) - 128.0
-    blue = np.clip((-b - 6.0) / 30.0, 0.0, 1.0)
+    b8 = lab[..., 2]
+    b = b8.astype(np.float32) - 128.0
+    if local:
+        h, w = b8.shape
+        sm = cv2.resize(b8, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA)
+        sm = cv2.medianBlur(sm, 7)
+        ref = cv2.resize(sm, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32) - 128.0
+        # on a clearly yellowish surface (kraft, b* > KRAFT_B) ink is measured
+        # against that surface; elsewhere (white cartons, belt) as is
+        blue = np.clip((np.where(ref > KRAFT_B, ref - b, -b) - 6.0) / 30.0, 0.0, 1.0)
+        if ref_out is not None:
+            ref_out.append(ref)
+    else:
+        blue = np.clip((-b - 6.0) / 30.0, 0.0, 1.0)
     red = np.clip((a - 10.0) / 40.0, 0.0, 1.0)
     return blue, red
+
+
+def crop_blue_red(patch: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Blueness of a cut-out stamp patch relative to the patch's own surface."""
+    lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB)
+    a = lab[..., 1].astype(np.float32) - 128.0
+    b = lab[..., 2].astype(np.float32) - 128.0
+    ref = float(np.median(b))
+    blue = np.clip(((ref - b if ref > KRAFT_B else -b) - 6.0) / 30.0, 0.0, 1.0)
+    return blue, np.clip((a - 10.0) / 40.0, 0.0, 1.0)
 
 
 class Detector:
@@ -71,13 +100,16 @@ class Detector:
         self.last_mask: np.ndarray | None = None
         self.last_blue = np.zeros((1, 1), np.float32)
         self.last_value = np.zeros((1, 1), np.uint8)
+        self.last_ref = np.zeros((1, 1), np.float32)
 
     # ---- pre-scan ------------------------------------------------------
     def scan(self, img: np.ndarray) -> tuple[np.ndarray, float]:
         H, W = img.shape[:2]
         s = self.p.scan_width / W if W > self.p.scan_width else 1.0
         small = cv2.resize(img, (round(W * s), round(H * s)), interpolation=cv2.INTER_AREA) if s < 1 else img
-        blue, _ = blue_red(small)
+        refs: list = []
+        blue, _ = blue_red(small, ref_out=refs)
+        self.last_ref = refs[0] if refs else np.zeros(blue.shape, np.float32)
         hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
         sat = hsv[..., 1]
         self.last_blue, self.last_value = blue, hsv[..., 2]
@@ -92,7 +124,11 @@ class Detector:
             else:
                 cv2.accumulateWeighted(m, self.bg, self.p.bg_rate)
             static = (self.bg >= self.p.bg_static).astype(np.uint8)
-            static = cv2.dilate(static, np.ones((9, 9), np.uint8))  # edges of static blue flicker
+            # only large static areas (belt, painted parts) are removed: thin
+            # static streaks (roller highlights, rails) are rejected by shape
+            # anyway, and erasing them would also erase stamps passing over them
+            static = cv2.morphologyEx(static, cv2.MORPH_OPEN, np.ones((self.p.bg_min, self.p.bg_min), np.uint8))
+            static = cv2.dilate(static, np.ones((7, 7), np.uint8))  # edges of static blue flicker
             mask &= 1 - static
         self.last_mask = mask
         return mask, s
@@ -120,18 +156,27 @@ class Detector:
             w, h = stats[i][2], stats[i][3]
             return max(w, h) <= 3.0 * max(1, min(w, h))
 
+        def gap(i: int, j: int) -> float:
+            xi, yi, wi, hi = stats[i][:4]
+            xj, yj, wj, hj = stats[j][:4]
+            dx = max(0, max(xi, xj) - min(xi + wi, xj + wj))
+            dy = max(0, max(yi, yj) - min(yi + hi, yj + hj))
+            return float(np.hypot(dx, dy))
+
         for ai, i in enumerate(parts):
             if not charlike(i):
                 continue
-            hi = max(stats[i][2], stats[i][3])
+            si = max(stats[i][2], stats[i][3])
             for j in parts[ai + 1 :]:
                 if not charlike(j):
                     continue
-                hj = max(stats[j][2], stats[j][3])
-                if max(hi, hj) > 2.2 * min(hi, hj):
-                    continue
-                d = float(np.hypot(*(cents[i] - cents[j])))
-                if d <= 1.35 * max(hi, hj):
+                sj = max(stats[j][2], stats[j][3])
+                big = max(si, sj)
+                g = gap(i, j)
+                # pieces of one character (rubber texture, red print cutting a
+                # stroke) touch; neighbouring characters are similar in size
+                # and less than ~0.7 of their size apart
+                if g <= 0.15 * big or (big <= 2.2 * min(si, sj) and g <= 0.7 * big):
                     parent[root(i)] = root(j)
         groups: dict[int, list[int]] = {}
         for i in parts:
@@ -162,7 +207,9 @@ class Detector:
                 continue
             bl = float(self.last_blue[y : y + h, x : x + w][sub].mean())
             val = float(self.last_value[y : y + h, x : x + w][sub].mean())
-            if bl < self.p.min_blue or val < self.p.min_value:
+            kraft = float(self.last_ref[y : y + h, x : x + w][sub].mean()) > KRAFT_B
+            # dark ink is normal on kraft; elsewhere dark blue is clothing
+            if bl < self.p.min_blue or (val < self.p.min_value and not kraft):
                 continue
             out.append(Candidate((cx / s, cy / s), (max(rw, rh) / s, rh / s), ang, cnt, bl))
         out.sort(key=lambda c: -c.blue)
@@ -178,7 +225,7 @@ class Detector:
         upright = rotated_patch(img, c.center, c.angle, L, S)
         c.colour = upright
         rots = [0, 180] if L / max(S, 1) >= 1.2 else [0, 180, 90, 270]
-        blue, red = blue_red(upright)
+        blue, red = crop_blue_red(upright)
         c.crops = [(r, to_net(blue, red, r)) for r in rots]
         return c
 

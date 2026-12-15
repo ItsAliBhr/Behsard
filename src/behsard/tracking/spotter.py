@@ -28,7 +28,7 @@ import logging
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 import cv2
@@ -44,9 +44,11 @@ log = logging.getLogger(__name__)
 class SpotterParams:
     roi: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
     interval_s: float = 0.25  # time between reads
+    burst_interval_s: float = 0.0  # while stamps are in view read this often (0 = no burst)
+    burst_s: float = 1.5  # ... for this long after the last stamp seen
     gap_s: float = 2.0  # a moving stamp not seen for this long has left
     still_gap_s: float = 8.0  # ... but one that reappears in the same place (hidden by a hand) is the same
-    max_jump: float = 0.4  # max movement between reads (fraction of ROI) for the same code
+    max_jump: float = 0.55  # max movement between reads (fraction of ROI) for the same code (fast curve)
     rejoin_s: float = 0.0  # the same code seen again within this time (0 = off) ...
     rejoin_dist: float = 0.6  # ... and this distance continues the same carton
     near: float = 0.12  # within this distance a candidate joins a track whatever its code
@@ -125,6 +127,7 @@ class StampSpotter:
         self.pool: Any = None
         self.max_inflight = 1
         self._pending: deque[tuple[Any, np.ndarray, datetime, str]] = deque()
+        self._burst_until: datetime | None = None
 
     # ---- helpers -------------------------------------------------------
     def _masked(self, frame: np.ndarray) -> np.ndarray:
@@ -157,7 +160,10 @@ class StampSpotter:
         in order as they finish, so results may come one call later.
         """
         out = self._drain(block=False)
-        if self.last_read_ts is not None and (ts - self.last_read_ts).total_seconds() < self.p.interval_s - 1e-3:
+        interval = self.p.interval_s
+        if self.p.burst_interval_s and self._burst_until is not None and ts <= self._burst_until:
+            interval = self.p.burst_interval_s  # a stamp is in view: read every frame we can
+        if self.last_read_ts is not None and (ts - self.last_read_ts).total_seconds() < interval - 1e-3:
             return out
         self.last_read_ts = ts
         active = list(self.active_codes(ts))
@@ -217,6 +223,8 @@ class StampSpotter:
             self._last_spots = spots
             self.stats["reads"] += 1
         spots = [s for s in spots if s.accepted or s.confidence >= self.p.weak_conf]
+        if spots:
+            self._burst_until = ts + timedelta(seconds=self.p.burst_s)
         self.last_spots_view = [(s.pos[0], s.pos[1], s.code, s.confidence, s.accepted) for s in spots]
         out: list[CartonSighting] = []
         jpg: bytes | None = None
@@ -259,6 +267,10 @@ class StampSpotter:
             age = (ts - tr.last_ts).total_seconds()
             d = float(np.hypot(s.pos[0] - tr.pos[0], s.pos[1] - tr.pos[1]))
             same = s.code in tr.votes
+            # a confident read of another code than the track's confident
+            # code is the next carton passing the same spot, not this one
+            if s.accepted and tr.accepted and s.code not in tr.accepted:
+                continue
             if age <= self.p.gap_s:
                 ok = d <= self.p.near or (same and d <= self.p.max_jump)
             else:

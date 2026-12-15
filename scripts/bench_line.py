@@ -32,6 +32,10 @@ TRUTH = Path(__file__).resolve().parent.parent / "docs" / "fielddata" / "line_tr
 def run_video(path: Path, engine: str, active: list[str], interval: float, out: Path | None,
               model: str = "") -> tuple[list, dict]:
     cfg = load_config()
+    import os
+
+    if os.environ.get("BEHSARD_NET_BACKGROUND") == "0":
+        cfg.recognition.net_background = False
     if model:
         from behsard.recognition.neural.reader import StampReader
 
@@ -47,12 +51,14 @@ def run_video(path: Path, engine: str, active: list[str], interval: float, out: 
         times.append(time.perf_counter() - t0)
         return r
 
-    params = SpotterParams(interval_s=interval, solid_conf=cfg.tracking.spot_solid_conf if engine == "stampnet" else 0.6)
+    fast = engine == "stampnet"
+    params = SpotterParams(interval_s=interval, solid_conf=cfg.tracking.spot_solid_conf if fast else 0.6,
+                           burst_interval_s=cfg.tracking.spot_burst_interval_s if fast else 0.0)
     sp = StampSpotter("bench", timed, lambda ts: active, params)
     cap = cv2.VideoCapture(str(path))
     fps = cap.get(cv2.CAP_PROP_FPS) or 20.0
     t0 = datetime(2026, 1, 1)
-    step = max(1, round(fps * interval))
+    step = 1  # every frame is offered; the spotter decides when to read
     events, n, wall = [], 0, time.perf_counter()
     while cap.grab():
         if n % step == 0:
@@ -80,11 +86,17 @@ def score(rows: list, truth: list) -> dict:
     res = {"hit": 0, "miss": 0, "wrong": 0, "extra": 0, "review": 0, "auto": 0}
     used = [False] * len(rows)
     lines = []
+    # an event near two passages belongs to the one that has its code
+    owner: list[int | None] = []
+    for r in rows:
+        near = [p for p in truth if p["t"][0] - 1.0 <= r["t"] <= p["t"][1] + 1.0]
+        fit = [p for p in near if p["codes"] and r["code"] in p["codes"]]
+        owner.append(id(fit[0]) if len(near) > 1 and fit else None)
     for p in truth:
         a, b = p["t"]
-        # passage times come from the red print trace; the stamp can be seen
-        # a little before/after it
-        evs = [i for i, r in enumerate(rows) if a - 2.5 <= r["t"] <= b + 3.0 and not used[i]]
+        # an event is dated by the first sight of the stamp
+        evs = [i for i, r in enumerate(rows) if a - 1.0 <= r["t"] <= b + 1.0 and not used[i]
+               and owner[i] in (None, id(p))]
         for i in evs:
             used[i] = True
         got = [rows[i]["code"] + ("" if rows[i]["auto"] else "?") for i in evs]
@@ -122,7 +134,12 @@ def main() -> None:
     ap.add_argument("--out", default="")
     ap.add_argument("--only", default="")
     ap.add_argument("--model", default="", help="StampNet ONNX file to use instead of the bundled one")
+    ap.add_argument("--no-bg", action="store_true", help="stampnet without the static-blue background")
     a = ap.parse_args()
+    if a.no_bg:
+        import os
+
+        os.environ["BEHSARD_NET_BACKGROUND"] = "0"
     truth = json.loads(TRUTH.read_text())
     tot = {"hit": 0, "miss": 0, "wrong": 0, "extra": 0, "review": 0, "auto": 0}
     for name, passages in truth["videos"].items():

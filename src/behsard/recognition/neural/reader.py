@@ -121,7 +121,7 @@ class StampReader:
         self.min_report = 0.15  # weaker candidates are not reported at all
 
     def for_camera(self, camera_id: str = "") -> StampReader:
-        return StampReader(self.cfg, True, self.params, self.model)
+        return StampReader(self.cfg, self.cfg.net_background, self.params, self.model)
 
     # ---- core ----------------------------------------------------------
     def read(self, img: np.ndarray, active: Sequence[str], cands: list[Candidate] | None = None) -> list[Spot]:
