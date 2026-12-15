@@ -176,17 +176,21 @@ class LiveService:
             self.stop_camera(cid)
         mode = str(cam.get("mode", self.cfg.tracking.mode))
         spotter = None
-        if mode == "stamps" and hasattr(self.pipeline.recognizer, "spot"):
+        rec = self.pipeline.recognizer
+        fast = hasattr(rec, "for_camera")  # stampnet: per-camera state, fast enough in-thread
+        if mode == "stamps" and hasattr(rec, "spot"):
             t = self.cfg.tracking
             roi = tuple(float(v) for v in (cam.get("roi") or t.roi))
+            spot = rec.for_camera(cid).spot if fast else rec.spot
             spotter = StampSpotter(
-                cid, self.pipeline.recognizer.spot, lambda ts, cam=cam: self.active_codes(cam, ts),
+                cid, spot, lambda ts, cam=cam: self.active_codes(cam, ts),
                 SpotterParams(
-                    roi=roi, interval_s=t.spot_interval_s, gap_s=t.spot_gap_s,
+                    roi=roi, interval_s=t.spot_interval_s if fast else max(0.25, t.spot_interval_s),
+                    gap_s=t.spot_gap_s, solid_conf=t.spot_solid_conf if fast else 0.6,
                     osd_mask=tuple(tuple(float(v) for v in m) for m in t.osd_mask),  # type: ignore[misc]
                 ),  # type: ignore[arg-type]
             )
-        if spotter is not None:
+        if spotter is not None and not fast:
             pool = self._read_pool()
             if pool is not None:
                 spotter.pool = pool

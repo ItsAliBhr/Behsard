@@ -25,6 +25,18 @@ class Result:
     image_index: int | None = None  # which input image the crop came from
 
 
+@dataclass
+class Spot:
+    """One stamp candidate found in a single frame (``spot()`` of a reader)."""
+
+    code: str  # best matching active stamp
+    accepted: bool  # confident enough to credit on its own
+    confidence: float
+    pos: tuple[float, float]  # centre, fractions of the image
+    size: float  # character height, fraction of the image width
+    result: Result
+
+
 @runtime_checkable
 class Recognizer(Protocol):
     name: str

@@ -41,6 +41,9 @@ def names() -> list[str]:
 
 
 def _load_builtin() -> None:
+    from behsard.recognition.neural.reader import register_builtin
+
+    register_builtin()  # "stampnet"
     try:
         import behsard.recognition.stamp  # noqa: F401  (registers "stamp")
     except ModuleNotFoundError as e:

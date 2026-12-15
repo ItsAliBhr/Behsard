@@ -65,7 +65,7 @@ def create_app(
         from behsard.live.service import LiveService
         from behsard.recognition.registry import get_recognizer
 
-        live = LiveService(cfg, repo, get_recognizer("stamp", cfg.recognition))
+        live = LiveService(cfg, repo, get_recognizer(cfg.recognition.engine, cfg.recognition))
     run_live = cfg.live.enabled if start_live is None else start_live
 
     @asynccontextmanager

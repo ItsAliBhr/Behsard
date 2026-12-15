@@ -1,0 +1,37 @@
+{
+  "_doc": "Carton passages in the line videos (release feild-data2), read by eye at full resolution. codes = stamps visible on cartons in that window; [] = carton(s) seen but no stamp visible; null = unknown/not scored. Times in seconds from the start of the file.",
+  "active": ["A2", "A3", "A24"],
+  "videos": {
+    "20261210-123048_000.mp4": [
+      {"t": [4.6, 7.2], "codes": []},
+      {"t": [29.0, 34.2], "codes": ["A2"]},
+      {"t": [43.8, 50.2], "codes": ["A2"]},
+      {"t": [73.4, 76.4], "codes": []},
+      {"t": [84.0, 85.0], "codes": null, "note": "camera handled"},
+      {"t": [96.4, 102.0], "codes": null},
+      {"t": [105.2, 106.8], "codes": null},
+      {"t": [139.0, 141.4], "codes": ["A2"]},
+      {"t": [166.0, 171.6], "codes": ["A3"], "note": "upside down"},
+      {"t": [202.6, 205.0], "codes": ["A3"]},
+      {"t": [207.2, 212.8], "codes": ["A3"], "note": "second carton at 211-212 unclear"},
+      {"t": [236.6, 239.2], "codes": []}
+    ],
+    "20261210-123618_000.mp4": [
+      {"t": [28.2, 30.0], "codes": ["A24"]},
+      {"t": [41.8, 44.6], "codes": ["A24"]},
+      {"t": [48.0, 51.6], "codes": ["A24"]},
+      {"t": [62.0, 64.8], "codes": ["A24"]},
+      {"t": [77.6, 79.4], "codes": ["A2"]},
+      {"t": [123.6, 130.0], "codes": ["A3"]},
+      {"t": [153.8, 156.0], "codes": null, "note": "A3? partly visible"},
+      {"t": [170.4, 173.0], "codes": null, "note": "A2? blurred"},
+      {"t": [182.4, 186.2], "codes": null, "note": "A2? at the edge"},
+      {"t": [202.0, 206.0], "codes": ["A2", "A24"], "note": "two cartons"},
+      {"t": [210.0, 213.2], "codes": ["A3"], "note": "rotated 90 deg"},
+      {"t": [242.6, 244.2], "codes": null},
+      {"t": [253.6, 254.0], "codes": []},
+      {"t": [260.0, 262.0], "codes": ["A3"], "note": "upside down"},
+      {"t": [267.4, 289.4], "codes": ["A24"], "note": "group of cartons, more may be stamped"}
+    ]
+  }
+}

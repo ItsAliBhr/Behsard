@@ -27,7 +27,7 @@ import numpy as np
 import pytesseract
 
 from behsard.config import RecognitionConfig
-from behsard.recognition.base import Result
+from behsard.recognition.base import Result, Spot
 from behsard.recognition.glyphs import GlyphScorer
 from behsard.recognition.ink import (
     InkParams, Region, _iou, blue_hue_map, blue_ink_map, carton_map, ink_map, propose_regions,
@@ -69,17 +69,6 @@ class Reading:
     box: tuple[int, int, int, int] = (0, 0, 0, 0)  # region box in the work image
     texture: float = 0.0  # background_texture() around the region (busy = not a carton face)
 
-
-@dataclass
-class Spot:
-    """One stamp candidate found in a single frame (see ``StampRecognizer.spot``)."""
-
-    code: str  # best matching active stamp
-    accepted: bool  # confident enough to credit on its own
-    confidence: float
-    pos: tuple[float, float]
-    size: float
-    result: Result
 
 
 def rotated_crop(
